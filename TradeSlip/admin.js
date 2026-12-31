@@ -68,8 +68,9 @@
       clients.length ? h('div', { class: 'card scroll' }, h('table', null,
         h('thead', null, h('tr', null, h('th', null, 'Client'), h('th', null, 'Invoice Collector address'), h('th', { class: 'num' }, 'Sent'), h('th', null, 'Last invoice'), h('th', null, 'Status'))),
         h('tbody', null, clients.map(function (c) {
+          const shared = sharedWith(c.collectorAddress, c.id);
           return h('tr', null, h('td', null, h('button', { class: 'link', onclick: function () { screenClient(c.id); } }, c.name), h('br'), h('span', { class: 'muted small' }, c.username)),
-            h('td', null, c.collectorAddress || h('span', { class: 'pill warn' }, 'Not set')), h('td', { class: 'num' }, String(c.sent)),
+            h('td', null, c.collectorAddress || h('span', { class: 'pill warn' }, 'Not set'), shared ? [h('br'), h('span', { class: 'pill warn' }, 'Same as ' + shared)] : null), h('td', { class: 'num' }, String(c.sent)),
             h('td', null, c.lastSentAt ? UI.when(c.lastSentAt) : ''), h('td', null, status(c)));
         })))) : h('p', { class: 'muted' }, 'No clients yet. Add one, then send them their link.'));
   }
@@ -96,6 +97,16 @@
     if (a.split('@')[1] !== C.collectorDomain) return 'The Invoice Collector address should end @' + C.collectorDomain + '.';
     if (!/-sales$/.test(a.split('@')[0])) return 'Use the client\'s sales address: the one ending -sales.';
     return '';
+  }
+  /** The names of any other clients with this Invoice Collector address, or ''. */
+  function sharedWith(a, id) {
+    a = String(a || '').trim().toLowerCase();
+    return clients.filter(function (c) { return a && c.id !== id && String(c.collectorAddress || '').toLowerCase() === a; }).map(function (c) { return c.name; }).join(' and ');
+  }
+  /** Asks before two clients are given the same address. True to carry on. */
+  function sharingIsFine(a, id) {
+    const others = sharedWith(a, id);
+    return !others || confirm('This is already the Invoice Collector address for ' + others + '. Their invoices would be filed together, as if they were one client. Use it anyway?');
   }
 
   /** When Invoice Collector gets this client's invoices. Kept in o.when: 'issued' or 'paid'. */
@@ -124,6 +135,7 @@
       try {
         const bad = !o.name.trim() ? 'Type the client\'s name.' : addressProblem(o.address);
         if (bad) throw new Error(bad);
+        if (!sharingIsFine(o.address)) return;
         go.disabled = true;
         const r = await session.job('create', { name: o.name.trim(), username: o.username, collectorAddress: o.address.trim(), collectWhen: o.when,
           records: [{ kind: 'setting', id: 'business', data: { name: o.name.trim(), address: '', phone: '', email: '' } }] });
@@ -178,6 +190,7 @@
       try {
         const bad = !o.name.trim() ? 'Type the client\'s name.' : addressProblem(o.address);
         if (bad) throw new Error(bad);
+        if (o.address !== c.collectorAddress && !sharingIsFine(o.address, id)) return;
         if (o.when !== c.collectWhen && !confirm(o.when === 'paid'
           ? 'From now on, Invoice Collector gets ' + c.name + '\'s invoices once they\'re marked as paid. The ones it already has stay there. Let ' + c.name + ' know they need to mark invoices as paid.'
           : 'From now on, Invoice Collector gets ' + c.name + '\'s invoices as soon as they\'re issued.' + (unpaid ? ' ' + unpaid + ' that ' + (unpaid === 1 ? 'hasn\'t' : 'haven\'t') + ' been paid will go now.' : ''))) return;
